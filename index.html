@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>아파트 검침</title>
+<style>
+  :root { --bg:#f4f6f9; --card:#fff; --line:#dde2ea; --ink:#1d2533; --sub:#6b7686; --pri:#2563eb;
+          --ok:#16a34a; --part:#f59e0b; --bad:#dc2626; --none:#cbd2dc; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+         background:var(--bg); color:var(--ink); font-size:16px; }
+  header { position:sticky; top:0; z-index:5; background:var(--pri); color:#fff; padding:12px 14px;
+           display:flex; align-items:center; gap:10px; }
+  header button { background:rgba(255,255,255,.2); color:#fff; border:0; border-radius:8px; padding:8px 12px; font-size:15px; }
+  header .title { flex:1; font-weight:700; font-size:17px; }
+  header .sub { font-size:12px; opacity:.85; font-weight:400; }
+  main { padding:12px; max-width:640px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .grid-b { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .bld { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 8px; text-align:center; }
+  .bld b { font-size:20px; display:block; }
+  .bar { height:6px; background:#e5e9f0; border-radius:3px; overflow:hidden; margin-top:6px; }
+  .bar i { display:block; height:100%; background:var(--ok); }
+  .small { font-size:12px; color:var(--sub); }
+  .floor { display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+  .floor .fl { width:34px; font-size:12px; color:var(--sub); text-align:right; }
+  .ho { flex:1; border:0; border-radius:8px; padding:10px 0; font-size:14px; font-weight:600; background:var(--none); color:#333; }
+  .ho.done { background:var(--ok); color:#fff; } .ho.part { background:var(--part); color:#fff; } .ho.warn { outline:3px solid var(--bad); }
+  .legend span { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 3px 0 10px; vertical-align:middle; }
+  .unit-title { font-size:22px; font-weight:800; }
+  .row { display:grid; grid-template-columns:52px 1fr; gap:8px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:0; }
+  .row .nm { font-weight:700; }
+  .row input { width:100%; font-size:24px; padding:10px 12px; border:2px solid var(--line); border-radius:10px; font-weight:700; }
+  .row input:focus { border-color:var(--pri); outline:none; }
+  .row.active input { border-color:var(--pri); background:#eef4ff; }
+  .info { grid-column:2; font-size:13px; color:var(--sub); display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+  .info .w { color:var(--bad); font-weight:700; } .info .u { color:var(--ink); font-weight:700; }
+  .btns { display:flex; gap:8px; margin-top:10px; }
+  .btn { flex:1; border:0; border-radius:12px; padding:15px; font-size:17px; font-weight:700; background:#e5e9f0; color:var(--ink); }
+  .btn.pri { background:var(--pri); color:#fff; } .btn:disabled { opacity:.5; }
+  .mic { width:100%; border:0; border-radius:14px; padding:16px; font-size:19px; font-weight:800; background:#111827; color:#fff; margin-top:4px; }
+  .mic.on { background:var(--bad); animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.7; } }
+  .heard { min-height:20px; font-size:14px; color:var(--sub); margin-top:6px; text-align:center; }
+  .toggle { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--sub); margin-top:8px; }
+  textarea { width:100%; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:14px; }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#111827; color:#fff; padding:12px 18px;
+           border-radius:10px; font-size:15px; z-index:20; display:none; max-width:90%; }
+  .err { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td,th { padding:6px 4px; border-bottom:1px solid var(--line); text-align:left; }
+  .hidden { display:none !important; }
+  .loading { text-align:center; padding:40px; color:var(--sub); }
+  .voice-link { display:block; text-align:center; text-decoration:none; background:#111827; color:#fff; border-radius:12px; padding:14px; font-weight:800; margin-bottom:10px; }
+</style>
+</head>
+<body>
+<header>
+  <button id="backBtn" class="hidden" onclick="goBack()">◀</button>
+  <div class="title"><span id="hTitle">아파트 검침</span><div class="sub" id="hSub"></div></div>
+  <button id="adminBtn" class="hidden" onclick="showStatus()">현황</button>
+</header>
+<main id="app"><div class="loading">불러오는 중…</div></main>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ═════════ 한글 숫자·음성 파싱 (테스트용으로 분리 가능) ═════════ */
+var KO_DIGIT = { '영':0,'공':0,'빵':0,'일':1,'하나':1,'이':2,'둘':2,'삼':3,'셋':3,'사':4,'넷':4,'오':5,'육':6,'륙':6,'칠':7,'팔':8,'구':9 };
+var KO_UNIT = { '십':10,'백':100,'천':1000 };
+var NUM_CHARS = '0-9.영공빵일이삼사오육륙칠팔구십백천만점';
+
+function parseIntKo(s) {
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  var hasUnit = /[십백천만]/.test(s);
+  if (!hasUnit) {                       // "일이삼사" → 1234 (한 자리씩 읽기)
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      var c = s[i];
+      if (/\d/.test(c)) out += c;
+      else if (KO_DIGIT[c] !== undefined) out += KO_DIGIT[c];
+      else return null;
+    }
+    return out === '' ? null : Number(out);
+  }
+  var total = 0, section = 0, num = null;   // "천이백삼십사", "1천2백" 등
+  for (var j = 0; j < s.length; j++) {
+    var ch = s[j];
+    if (/\d/.test(ch)) num = (num || 0) * 10 + Number(ch);
+    else if (KO_DIGIT[ch] !== undefined) num = (num || 0) * 10 + KO_DIGIT[ch];
+    else if (KO_UNIT[ch]) { section += (num === null ? 1 : num) * KO_UNIT[ch]; num = null; }
+    else if (ch === '만') { total += (section + (num || 0) || 1) * 10000; section = 0; num = null; }
+    else return null;
+  }
+  return total + section + (num || 0);
+}
+
+function parseNumberKo(text) {
+  if (text === null || text === undefined) return null;
+  var s = String(text).replace(/[,\s]/g, '').replace(/[^0-9.영공빵일이삼사오육륙칠팔구십백천만점]/g, '');
+  if (!s) return null;
+  s = s.replace(/점/g, '.');
+  var parts = s.split('.');
+  if (parts.length > 2) return null;
+  var ip = parts[0] === '' ? 0 : parseIntKo(parts[0]);
+  if (ip === null) return null;
+  if (parts.length === 1) return ip;
+  var dec = '';
+  for (var i = 0; i < parts[1].length; i++) {
+    var c = parts[1][i];
+    if (/\d/.test(c)) dec += c; else if (KO_DIGIT[c] !== undefined) dec += KO_DIGIT[c]; else return null;
+  }
+  return dec ? Number(ip + '.' + dec) : ip;
+}
+
+// 음성 문장 → { values: {heat: 123, ...}, single: 123, command: 'save'|'next'|null }
+var TYPE_WORDS = [
+  { key:'heat',  words:['난방'] },
+  { key:'water', words:['수도','냉수','급수'] },
+  { key:'hot',   words:['온수','급탕'] }
+];
+function parseSpeech(text) {
+  var res = { values:{}, single:null, command:null };
+  var t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (/저장/.test(t)) res.command = 'save';
+  else if (/다음/.test(t)) res.command = 'next';
+  t = t.replace(/저장|다음/g, ' ');
+  var marks = [];
+  TYPE_WORDS.forEach(function (tw) {
+    tw.words.forEach(function (w) {
+      var idx = t.indexOf(w);
+      while (idx >= 0) { marks.push({ key:tw.key, start:idx, end:idx + w.length }); idx = t.indexOf(w, idx + 1); }
+    });
+  });
+  marks.sort(function (a, b) { return a.start - b.start; });
+  if (!marks.length) {
+    var n = firstNumber(t);
+    if (n !== null) res.single = n;
+    return res;
+  }
+  marks.forEach(function (m, i) {
+    var seg = t.substring(m.end, i + 1 < marks.length ? marks[i + 1].start : t.length);
+    var n = firstNumber(seg);
+    if (n !== null) res.values[m.key] = n;
+  });
+  return res;
+}
+function firstNumber(seg) {
+  var re = new RegExp('[' + NUM_CHARS + '][' + NUM_CHARS + ' ]*', 'g');
+  var m, best = null;
+  while ((m = re.exec(seg)) !== null) {
+    var n = parseNumberKo(m[0]);
+    if (n !== null) { best = n; break; }
+  }
+  return best;
+}
+
+/* ═════════ 실행 모드: Apps Script 안(gas) / 외부 페이지(web, 아이폰 음성모드) ═════════ */
+var IS_GAS = !!(window.google && google.script && google.script.run);
+var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+var WEB = { api: '', t: '' };
+if (!IS_GAS) {
+  try {
+    var qs = new URLSearchParams(location.search);
+    WEB.api = qs.get('api') || localStorage.getItem('meter_api') || '';
+    WEB.t = qs.get('t') || localStorage.getItem('meter_t') || '';
+    if (qs.get('t')) { localStorage.setItem('meter_api', WEB.api); localStorage.setItem('meter_t', WEB.t); }
+  } catch (e) {}
+}
+
+/* ═════════ 앱 상태 ═════════ */
+var S = { init:null, view:'home', dong:null, units:[], idx:-1, active:0, dirty:false, method:'수기', voiceKb:false };
+try { S.voiceKb = localStorage.getItem('voiceKb') === '1'; } catch (e) {}
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) { return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]; }); }
+function toast(msg, ms) { var t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(function () { t.style.display = 'none'; }, ms || 2000); }
+function call(fn, args, ok) {
+  var fail = function (e) {
+    var msg = e && e.message ? e.message : String(e);
+    toast('⚠️ ' + msg, 4000);
+    var sb = $('saveBtn'); if (sb) sb.disabled = false;
+    if (S.view === 'loading') $('app').innerHTML = '<div class="card err">' + esc(msg) + '</div>';
+  };
+  if (IS_GAS) {
+    var r = google.script.run.withSuccessHandler(ok).withFailureHandler(fail);
+    r[fn].apply(r, args || []);
+    return;
+  }
+  if (!WEB.api || !WEB.t) return fail(new Error('검침 앱 첫 화면의 "아이폰 음성 입력 모드" 버튼으로 열어 주세요.'));
+  fetch(WEB.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                   body: JSON.stringify({ t: WEB.t, fn: fn, args: args || [] }) })
+    .then(function (res) { return res.json(); })
+    .then(function (j) { if (j.ok) ok(j.data); else fail(new Error(j.error)); })
+    .catch(function () { fail(new Error('서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.')); });
+}
+function header(title, sub, back) {
+  $('hTitle').textContent = title; $('hSub').textContent = sub || '';
+  $('backBtn').classList.toggle('hidden', !back);
+}
+
+/* ═════════ 홈: 동 선택 ═════════ */
+function loadHome() {
+  S.view = 'loading';
+  $('app').innerHTML = '<div class="loading">불러오는 중…</div>';
+  call('api_init', [], function (d) {
+    S.init = d; S.view = 'home';
+    $('adminBtn').classList.toggle('hidden', d.user.role !== '관리자');
+    renderHome();
+  });
+}
+function renderHome() {
+  var d = S.init;
+  header('검침 ' + d.month, d.user.name + ' · 담당 ' + d.buildings.length + '개 동', false);
+  var h = '';
+  if (IS_GAS && d.voiceUrl && IS_IOS)
+    h += '<a class="voice-link" href="' + esc(d.voiceUrl) + '" target="_blank">🎤 아이폰 음성 입력 모드로 열기</a>'
+       + '<div class="small" style="margin:-4px 0 10px;text-align:center">Safari에서 열린 뒤 공유 → 홈 화면에 추가하면 다음부터 바로 열립니다</div>';
+  if (!IS_GAS) h += '<div class="small" style="text-align:center;margin-bottom:8px">🎤 음성 입력 모드</div>';
+  h += '<div class="grid-b">';
+  d.buildings.forEach(function (b) {
+    var p = b.total ? Math.round(b.done / b.total * 100) : 0;
+    h += '<div class="bld" onclick="openDong(' + b.dong + ')"><b>' + b.dong + '동</b>'
+       + '<span class="small">' + b.done + '/' + b.total + (b.partial ? ' · 진행 ' + b.partial : '') + '</span>'
+       + '<div class="bar"><i style="width:' + p + '%"></i></div></div>';
+  });
+  h += '</div>';
+  if (!d.buildings.length) h += '<div class="card">담당 동이 없습니다. 관리자에게 문의하세요.</div>';
+  $('app').innerHTML = h;
+}
+
+/* ═════════ 동: 호 그리드 ═════════ */
+function openDong(dong) {
+  S.dong = dong; S.view = 'loading';
+  $('app').innerHTML = '<div class="loading">' + dong + '동 불러오는 중…</div>';
+  header(dong + '동', '', true);
+  call('api_getUnits', [dong], function (list) {
+    S.units = list;   // 세대목록 시트 순서(현장 검침 순서) 그대로
+    S.view = 'dong'; renderDong();
+  });
+}
+function unitState(u) {
+  var n = 0, warn = false;
+  u.types.forEach(function (t) {
+    if (t.cur === '') return;
+    n++;
+    var w = warnOf(t, t.cur);
+    if (w.level === 'bad' && !(w.down && t.usage !== '' && Number(t.usage) >= 0)) warn = true;   // 교체/한 바퀴로 처리된 건 제외
+  });
+  return { cls: n === u.types.length ? 'done' : (n ? 'part' : ''), warn: warn, n: n };
+}
+function renderDong() {
+  var done = S.units.filter(function (u) { return unitState(u).cls === 'done'; }).length;
+  header(S.dong + '동', done + '/' + S.units.length + ' 완료', true);
+  var floors = {};
+  S.units.forEach(function (u, i) { var f = Math.floor(u.ho / 100); (floors[f] = floors[f] || []).push(i); });
+  Object.keys(floors).forEach(function (f) { floors[f].sort(function (a, b) { return S.units[a].ho - S.units[b].ho; }); });
+  var keys = Object.keys(floors).map(Number).sort(function (a, b) { return b - a; });
+  var h = '<div class="card"><button class="btn pri" style="width:100%" onclick="openNextTodo()">▶ 미검침 세대부터 시작</button>'
+        + '<div class="small legend" style="margin-top:8px"><span style="background:var(--ok)"></span>완료<span style="background:var(--part)"></span>일부<span style="background:var(--none)"></span>미검침<span style="background:#fff;outline:2px solid var(--bad)"></span>이상값</div></div><div class="card">';
+  keys.forEach(function (f) {
+    h += '<div class="floor"><div class="fl">' + f + 'F</div>';
+    floors[f].forEach(function (i) {
+      var st = unitState(S.units[i]);
+      h += '<button class="ho ' + st.cls + (st.warn ? ' warn' : '') + '" onclick="openUnit(' + i + ')">' + (S.units[i].ho % 100) + '</button>';
+    });
+    h += '</div>';
+  });
+  $('app').innerHTML = h + '</div>';
+}
+function openNextTodo(fromIdx) {
+  var start = fromIdx === undefined ? 0 : fromIdx + 1;
+  for (var k = 0; k < S.units.length; k++) {
+    var i = (start + k) % S.units.length;
+    if (unitState(S.units[i]).cls !== 'done') return openUnit(i);
+  }
+  toast('🎉 ' + S.dong + '동 검침 완료!', 2500); S.view = 'dong'; renderDong();
+}
+
+/* ═════════ 세대 입력 ═════════ */
+function fmt(v) { return v === '' || v === null || v === undefined ? '—' : String(v); }
+function warnOf(t, curRaw) {
+  if (curRaw === '' || curRaw === null || curRaw === undefined || t.prev === '' || t.prev === null) return { level:'', usage:'' };
+  var cur = Number(curRaw), prev = Number(t.prev);
+  if (!isFinite(cur) || !isFinite(prev)) return { level:'', usage:'' };
+  var u = Math.round((cur - prev) * 1000) / 1000;
+  if (u < 0) return { level:'bad', usage:u, msg:'전월보다 작음 → 교체/한 바퀴 확인', down:true };
+  var pu = Number(t.prevUsage);
+  if (pu > 0 && u > pu * (S.init ? S.init.surgeRatio : 3)) return { level:'bad', usage:u, msg:'전월 대비 급증(' + pu + ')' };
+  if (u === 0) return { level:'info', usage:u, msg:'사용량 0' };
+  return { level:'', usage:u };
+}
+function openUnit(i) {
+  S.idx = i; S.view = 'unit'; S.dirty = false; S.method = '수기';
+  var u = S.units[i];
+  header(u.dong + '동 ' + u.ho + '호', u.by ? '최근 입력: ' + u.by + ' ' + u.at : '미검침', true);
+  var types = S.init.types;
+  var im = S.voiceKb ? 'text' : 'decimal';
+  var h = '<div class="card"><div class="unit-title">' + u.dong + '-' + u.ho + '</div>';
+  types.forEach(function (t, k) {
+    var d = u.types[k];
+    h += '<div class="row" id="row' + k + '"><div class="nm">' + t.name + '</div>'
+       + '<input id="in' + k + '" inputmode="' + im + '" autocomplete="off" value="' + esc(d.cur) + '" placeholder="전월 ' + esc(fmt(d.prev)) + '"'
+       + ' onfocus="setActive(' + k + ')" oninput="onInput(' + k + ')" onblur="normalize(' + k + ')">'
+       + '<div class="info" id="info' + k + '"></div></div>';
+  });
+  h += '<textarea id="note" rows="2" placeholder="비고 (부재, 계량기 고장 등)" oninput="S.dirty=true">' + esc(u.note || '') + '</textarea>'
+     + '</div>'
+     + '<button class="mic" id="micBtn" onclick="toggleMic()">🎤 말하기 <span style="font-weight:400;font-size:14px">예) "난방 1234 수도 567 온수 89"</span></button>'
+     + '<div class="heard" id="heard"></div>'
+     + '<div class="btns"><button class="btn" onclick="prevUnit()">◀ 이전</button>'
+     + '<button class="btn pri" id="saveBtn" onclick="save(true)">저장 후 다음 ▶</button></div>'
+     + '<div class="btns"><button class="btn" onclick="save(false)">저장만</button><button class="btn" onclick="skipUnit()">건너뛰기</button></div>'
+     + '<label class="toggle"><input type="checkbox" ' + (S.voiceKb ? 'checked' : '') + ' onchange="setVoiceKb(this.checked)"> 키보드 마이크 사용 (아이폰에서 🎤 버튼이 안 될 때 켜세요)</label>';
+  $('app').innerHTML = h;
+  types.forEach(function (t, k) { updateInfo(k); });
+  var first = 0; for (var k = 0; k < types.length; k++) { if (u.types[k].cur === '') { first = k; break; } }
+  setActive(first);
+}
+function setActive(k) {
+  S.active = k;
+  S.init.types.forEach(function (t, j) { var r = $('row' + j); if (r) r.classList.toggle('active', j === k); });
+}
+function onInput(k) { S.dirty = true; updateInfo(k); }
+function normalize(k) {
+  var el = $('in' + k); if (!el || el.value === '') return updateInfo(k);
+  if (/^\d+(\.\d+)?$/.test(el.value)) return updateInfo(k);
+  var n = parseNumberKo(el.value);
+  if (n !== null) { el.value = n; S.dirty = true; }
+  updateInfo(k);
+}
+function updateInfo(k) {
+  var d = S.units[S.idx].types[k], el = $('in' + k);
+  var v = el.value.trim();
+  var w = warnOf(d, v === '' ? '' : (isFinite(Number(v)) ? Number(v) : ''));
+  if (w.down && String(v) === String(d.cur) && d.usage !== '' && Number(d.usage) >= 0) w = { level:'', usage:d.usage, msg:'교체/한 바퀴 처리됨' };
+  var h = '<span>전월 ' + esc(fmt(d.prev)) + '</span>';
+  if (w.usage !== '') h += '<span class="' + (w.level === 'bad' ? 'w' : 'u') + '">사용량 ' + w.usage + (w.msg ? ' · ' + w.msg : '') + '</span>';
+  else if (d.prevUsage !== '') h += '<span>전월사용 ' + esc(d.prevUsage) + '</span>';
+  $('info' + k).innerHTML = h;
+}
+function collect() {
+  var vals = {}, bad = [], empty = 0, down = [];
+  S.init.types.forEach(function (t, k) {
+    var raw = $('in' + k).value.trim();
+    var d = S.units[S.idx].types[k];
+    if (raw === '') { empty++; if (d.cur !== '') vals[t.key] = null; return; }   // 지운 값
+    var n = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : parseNumberKo(raw);
+    if (n === null || n < 0) { bad.push(t.name); return; }
+    vals[t.key] = n;
+    var w = warnOf(d, n);
+    if (w.down) down.push({ key: t.key, name: t.name, prev: d.prev, cur: n });
+    else if (w.level === 'bad') bad.push(t.name + ': ' + w.msg + ' (사용량 ' + w.usage + ')');
+  });
+  return { vals: vals, warns: bad, empty: empty, down: down };
+}
+function save(goNext) {
+  var c = collect();
+  var modes = {};
+  for (var i = 0; i < c.down.length; i++) {
+    var x = c.down[i];
+    var head = x.name + ' 지침이 전월보다 작습니다\n전월 ' + x.prev + ' → 이번 ' + x.cur + '\n\n';
+    if (confirm(head + '계량기를 새로 교체했나요?\n(확인 = 교체, 사용량 ' + x.cur + '로 계산)')) { modes[x.key] = 'replaced'; S.dirty = true; continue; }
+    if (Number(x.prev) >= 9000 && confirm(head + '계량기가 9999를 넘어 0부터 다시 시작했나요?\n(확인 = 한 바퀴, 사용량 ' + (x.cur + 10000 - Number(x.prev)) + ')')) { modes[x.key] = 'rollover'; S.dirty = true; continue; }
+    toast(x.name + ' 값을 다시 확인해 주세요', 3000); $('in' + S.init.types.map(function (t) { return t.key; }).indexOf(x.key)).focus(); return;
+  }
+  if (c.warns.length && !confirm('확인이 필요합니다\n\n' + c.warns.join('\n') + '\n\n그래도 저장할까요?')) return;
+  var note = $('note').value;
+  if (!S.dirty && note === (S.units[S.idx].note || '')) { if (goNext) openNextTodo(S.idx); return; }
+  var u = S.units[S.idx];
+  $('saveBtn').disabled = true;
+  stopMic();
+  call('api_save', [{ key:u.key, row:u.row, values:c.vals, modes:modes, method:S.method, note:note }], function (nu) {
+    S.units[S.idx] = nu; S.dirty = false;
+    toast('✅ ' + nu.dong + '-' + nu.ho + ' 저장');
+    if (goNext) openNextTodo(S.idx); else openUnit(S.idx);
+  });
+}
+function prevUnit() { if (confirmLeave()) openUnit((S.idx - 1 + S.units.length) % S.units.length); }
+function skipUnit() { if (confirmLeave()) openUnit((S.idx + 1) % S.units.length); }
+function confirmLeave() { stopMic(); return !S.dirty || confirm('저장하지 않은 입력이 있습니다. 버리고 이동할까요?'); }
+function goBack() {
+  if (S.view === 'unit') { if (!confirmLeave()) return; S.view = 'dong'; renderDong(); return; }
+  if (S.view === 'status') { renderHome(); S.view = 'home'; return; }
+  loadHome();
+}
+function setVoiceKb(on) {
+  S.voiceKb = on; try { localStorage.setItem('voiceKb', on ? '1' : '0'); } catch (e) {}
+  S.init.types.forEach(function (t, k) { $('in' + k).setAttribute('inputmode', on ? 'text' : 'decimal'); });
+  toast(on ? '입력칸을 누르면 키보드에 🎤 버튼이 나옵니다' : '숫자 키패드로 전환', 2500);
+}
+
+/* ═════════ 음성 인식 ═════════ */
+var REC = null, recOn = false;
+function toggleMic() { if (recOn) stopMic(); else startMic(); }
+function startMic() {
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return micFallback('이 브라우저는 🎤 버튼 음성 인식을 지원하지 않습니다.');
+  try {
+    REC = new SR(); REC.lang = 'ko-KR'; REC.interimResults = true; REC.continuous = false; REC.maxAlternatives = 1;
+    REC.onresult = function (e) {
+      var txt = ''; var fin = false;
+      for (var i = e.resultIndex; i < e.results.length; i++) { txt += e.results[i][0].transcript; if (e.results[i].isFinal) fin = true; }
+      $('heard').textContent = '🗣 ' + txt;
+      if (fin) applySpeech(txt);
+    };
+    REC.onerror = function (e) {
+      stopMic();
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') micFallback('마이크 권한이 막혀 있습니다.');
+      else if (e.error === 'no-speech') $('heard').textContent = '소리가 들리지 않았어요. 다시 눌러 말해 주세요.';
+      else $('heard').textContent = '음성 인식 오류: ' + e.error;
+    };
+    REC.onend = function () { recOn = false; var b = $('micBtn'); if (b) b.classList.remove('on'); };
+    REC.start(); recOn = true; $('micBtn').classList.add('on'); $('heard').textContent = '듣는 중… 말씀하세요';
+  } catch (err) { micFallback('음성 인식을 시작할 수 없습니다.'); }
+}
+function stopMic() { if (REC && recOn) { try { REC.stop(); } catch (e) {} } recOn = false; var b = $('micBtn'); if (b) b.classList.remove('on'); }
+function micFallback(msg) {
+  $('heard').innerHTML = '<span class="err">' + esc(msg) + '</span><br>아래 "키보드 마이크 사용"을 켜고 키보드의 🎤로 입력하세요.';
+}
+function applySpeech(txt) {
+  var r = parseSpeech(txt), types = S.init.types, filled = [];
+  types.forEach(function (t, k) { if (r.values[t.key] !== undefined) { $('in' + k).value = r.values[t.key]; updateInfo(k); filled.push(k); } });
+  if (!filled.length && r.single !== null) {
+    $('in' + S.active).value = r.single; updateInfo(S.active); filled.push(S.active);
+  }
+  if (filled.length) {
+    S.dirty = true; S.method = '음성';
+    var last = filled[filled.length - 1];
+    var nextEmpty = -1;
+    for (var k = 0; k < types.length; k++) { if ($('in' + k).value === '') { nextEmpty = k; break; } }
+    setActive(nextEmpty >= 0 ? nextEmpty : last);
+  } else if (!r.command) {
+    $('heard').innerHTML = '🗣 ' + esc(txt) + ' <span class="err">← 숫자를 못 찾았어요</span>';
+  }
+  if (r.command === 'save') save(true);
+  else if (r.command === 'next') skipUnit();
+}
+
+/* ═════════ 관리자 현황 ═════════ */
+function showStatus() {
+  if (S.view === 'unit' && !confirmLeave()) return;
+  S.view = 'loading'; $('app').innerHTML = '<div class="loading">현황 집계 중…</div>';
+  call('api_status', [], function (d) {
+    S.view = 'status';
+    header('현황 ' + d.month, d.done + '/' + d.total + ' 완료 (' + (d.total ? Math.round(d.done / d.total * 100) : 0) + '%)', true);
+    var h = '<div class="card"><b>동별 진행</b><table><tr><th>동</th><th>완료</th><th>일부</th><th>진행률</th></tr>';
+    d.dongs.forEach(function (b) {
+      var p = b.total ? Math.round(b.done / b.total * 100) : 0;
+      h += '<tr><td>' + b.dong + '</td><td>' + b.done + '/' + b.total + '</td><td>' + b.partial + '</td><td><div class="bar"><i style="width:' + p + '%"></i></div></td></tr>';
+    });
+    h += '</table></div><div class="card"><b>담당자별 입력 세대</b><table>';
+    d.users.forEach(function (u) { h += '<tr><td>' + esc(u.name) + '</td><td>' + u.count + '</td></tr>'; });
+    if (!d.users.length) h += '<tr><td class="small">아직 입력 없음</td></tr>';
+    h += '</table></div><div class="card"><b>이상값 (' + d.alerts.length + ')</b><table>';
+    d.alerts.forEach(function (a) { h += '<tr><td>' + esc(a.key) + '</td><td>' + esc(a.type) + '</td><td class="err">' + esc(a.msg) + '</td></tr>'; });
+    $('app').innerHTML = h + '</table></div>';
+  });
+}
+
+window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+loadHome();
+</script>
+</body>
+</html>
